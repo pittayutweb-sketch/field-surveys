@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ระบบสำรวจภาคสนาม Pro</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        body { font-family: 'Prompt', sans-serif; -webkit-tap-highlight-color: transparent; }
+        .toast-enter { animation: slideDown 0.3s ease-out forwards; }
+        @keyframes slideDown {
+            from { transform: translate(-50%, -20px); opacity: 0; }
+            to { transform: translate(-50%, 0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Toast Notification -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-[90] flex items-center justify-center">
+        <div class="bg-white px-6 py-5 rounded-2xl shadow-xl flex flex-col items-center max-w-xs text-center">
+            <div class="animate-spin rounded-full h-10 w-10 border-4 border-blue-100 border-t-blue-600 mb-3"></div>
+            <p class="text-slate-700 font-medium text-sm" id="loading-text">กำลังซิงค์ข้อมูล...</p>
+        </div>
+    </div>
+
+    <!-- ==================== หน้าต่างที่ 1: Login ==================== -->
+    <div id="login-screen" class="fixed inset-0 bg-slate-900/95 z-50 flex items-center justify-center p-4">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl max-w-sm w-full text-center">
+            <div class="w-16 h-16 bg-blue-100 text-blue-700 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="shield-check" class="w-8 h-8"></i>
+            </div>
+            <h2 class="text-xl font-bold text-slate-800 mb-1">ระบบสำรวจภาคสนาม</h2>
+            <p class="text-xs text-slate-500 mb-6">กรุณากรอกรหัส PIN เพื่อเข้าใช้งาน</p>
+            <input type="password" inputmode="numeric" id="pin-code" onkeydown="if(event.key==='Enter') checkLogin()" class="w-full border-2 border-slate-200 rounded-xl p-3 text-center text-2xl tracking-[0.5em] mb-4 focus:outline-none focus:border-blue-600 transition" placeholder="••••••">
+            <button onclick="checkLogin()" class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white font-semibold py-3 px-4 rounded-xl transition shadow-lg shadow-blue-600/30">
+                เข้าสู่ระบบ
+            </button>
+            <p id="login-error" class="text-red-500 text-xs mt-3 hidden font-medium">รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่</p>
+        </div>
+    </div>
+
+    <!-- ==================== หน้าต่างที่ 2: เลือกรอบ Event ==================== -->
+    <div id="event-screen" class="hidden fixed inset-0 bg-slate-100 z-40 flex flex-col max-w-2xl mx-auto w-full shadow-xl">
+        <header class="bg-blue-700 px-5 py-4 text-white shadow-md shrink-0">
+            <div class="flex items-center gap-2">
+                <i data-lucide="folder-kanban" class="w-5 h-5 text-blue-200"></i>
+                <h1 class="text-base font-semibold">เลือกรอบ Event ก่อนเริ่มสำรวจ</h1>
+            </div>
+            <p class="text-xs text-blue-100 mt-0.5">เลือกจากรอบที่มีอยู่ หรือสร้างรอบใหม่เพื่อแยกแท็บใน Excel</p>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-4 space-y-5">
+            <!-- สร้าง Event ใหม่ -->
+            <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+                <h2 class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                    <i data-lucide="plus-circle" class="w-4 h-4 text-blue-600"></i> สร้างรอบ Event ใหม่
+                </h2>
+                <input type="text" id="new-event-input" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="เช่น 20261222_อาคารA">
+                <div class="flex gap-2">
+                    <button type="button" onclick="fillDatePrefix()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium py-2 px-3 rounded-xl transition flex items-center justify-center gap-1">
+                        <i data-lucide="calendar" class="w-3.5 h-3.5"></i> เติมวันที่นำหน้า
+                    </button>
+                    <button type="button" onclick="fillRandomEvent()" class="flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium py-2 px-3 rounded-xl transition flex items-center justify-center gap-1">
+                        <i data-lucide="shuffle" class="w-3.5 h-3.5"></i> สุ่มรหัส Event
+                    </button>
+                </div>
+                <button type="button" onclick="confirmNewEvent()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl text-sm transition shadow-sm">
+                    เริ่มสำรวจด้วยรอบใหม่นี้
+                </button>
+            </div>
+
+            <!-- รายการ Event ที่มีอยู่แล้ว -->
+            <div class="space-y-2.5">
+                <div class="flex justify-between items-center px-1">
+                    <h2 class="text-xs font-bold text-slate-600">รอบ Event ที่มีอยู่แล้วในระบบ</h2>
+                    <button onclick="fetchDataFromServer(true)" class="text-xs text-blue-600 font-medium flex items-center gap-1">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> รีเฟรช
+                    </button>
+                </div>
+                <div id="event-list-container" class="space-y-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== แอปพลิเคชันหลัก ==================== -->
+    <div id="main-app" class="hidden flex-1 flex flex-col max-w-2xl mx-auto w-full bg-slate-50 shadow-xl h-full relative">
+        
+        <header class="bg-blue-700 px-4 py-3 text-white flex items-center justify-between shadow-md z-10 shrink-0 gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <i data-lucide="clipboard-check" class="w-5 h-5 text-blue-200 shrink-0"></i>
+                <div class="min-w-0">
+                    <h1 class="text-sm font-semibold leading-tight">Field Survey Pro</h1>
+                    <p id="header-event-badge" class="text-[11px] text-blue-200 truncate">-</p>
+                </div>
+            </div>
+            <button onclick="openEventScreen()" class="bg-blue-800 hover:bg-blue-900 border border-blue-500/50 text-white text-xs font-medium px-3 py-1.5 rounded-xl flex items-center gap-1.5 shrink-0 transition">
+                <i data-lucide="repeat" class="w-3.5 h-3.5"></i> เปลี่ยนรอบ
+            </button>
+        </header>
+
+        <main class="flex-1 overflow-y-auto p-4 pb-24 relative">
+            
+            <!-- ==================== TAB 1: บันทึกข้อมูล ==================== -->
+            <div id="formTab" class="space-y-4">
+                <!-- แถบแสดงรอบ Event ที่ล็อกไว้ -->
+                <div class="bg-blue-50 border border-blue-200 px-3.5 py-2.5 rounded-xl flex items-center justify-between">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <i data-lucide="lock" class="w-4 h-4 text-blue-600 shrink-0"></i>
+                        <div class="min-w-0">
+                            <p class="text-[10px] text-blue-600 font-medium">กำลังบันทึกในรอบ Event</p>
+                            <p id="locked-event-name" class="text-sm font-bold text-blue-900 truncate">-</p>
+                        </div>
+                    </div>
+                    <button type="button" onclick="openEventScreen()" class="text-xs text-blue-700 font-semibold underline shrink-0 ml-2">เปลี่ยน</button>
+                </div>
+
+                <form id="surveyForm" class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200/80 space-y-4" onsubmit="event.preventDefault(); saveData();">
+                    
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">ประเภทการสำรวจ</label>
+                        <select id="survey-type" onchange="handleTypeChange()" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white" required>
+                            <option value="" disabled selected>-- กำลังโหลดข้อมูล... --</option>
+                        </select>
+                        <input type="text" id="type-new" class="w-full border border-blue-300 rounded-xl p-2.5 text-sm mt-2 hidden focus:outline-none focus:ring-2 focus:ring-blue-500 bg-blue-50" placeholder="พิมพ์ประเภทการสำรวจใหม่...">
+
+                        <!-- กล่องแสดงรูปตัวอย่างป้ายจากไฟล์ sign-guide.png -->
+                        <div id="sign-example-box" class="hidden mt-2.5 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+                            <div class="px-3 py-1.5 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                                <span class="text-[11px] font-semibold text-slate-700">ตัวอย่างป้ายมาตรฐาน (แตะเพื่อขยาย)</span>
+                                <button type="button" onclick="openSignModal()" class="text-[11px] text-blue-600 font-semibold">ดูทั้งหมด</button>
+                            </div>
+                            <div id="sign-crop-preview" onclick="openSignModal()" class="w-full cursor-pointer bg-no-repeat" style="aspect-ratio: 5.5 / 1; background-image: url('sign-guide.png'); background-size: 100% 500%;"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5 flex justify-between">
+                            <span>ผู้สำรวจ</span>
+                            <span class="text-[10px] text-blue-600 font-normal">จำชื่ออัตโนมัติ</span>
+                        </label>
+                        <input type="text" id="surveyor" onchange="localStorage.setItem('survey_surveyor_name', this.value.trim())" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="ชื่อ-นามสกุล" required>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">สถานที่ / พื้นที่</label>
+                        <input type="text" id="location-name" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="เช่น อาคาร 1, ชั้น 2, ประตูทางเข้า" required>
+                    </div>
+
+                    <div id="dynamic-fields" class="p-3 bg-blue-50/70 rounded-xl border border-blue-100">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">รหัส / รายละเอียด</label>
+                        <input type="text" id="detail-1" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" placeholder="ระบุข้อมูล..." required>
+                    </div>
+
+                    <!-- สถานะด่วน (ปกติ / ชำรุด) -->
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-2">สถานะ / สภาพหน้างาน</label>
+                        <input type="hidden" id="status-value" value="ปกติ">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="selectStatus('ปกติ')" id="btn-status-ปกติ" class="status-btn py-2.5 px-3 rounded-xl border-2 border-emerald-500 bg-emerald-50 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="check-circle-2" class="w-4 h-4"></i> ปกติ
+                            </button>
+                            <button type="button" onclick="selectStatus('ชำรุด')" id="btn-status-ชำรุด" class="status-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-white text-slate-500 text-xs font-medium flex items-center justify-center gap-1.5 transition">
+                                <i data-lucide="alert-triangle" class="w-4 h-4"></i> ชำรุด
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ช่องถ่ายรูป / แนบรูป ช่องเดียว (สูงสุด 3 รูป รองรับ iOS ทุกระบบ) -->
+                    <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                        <div class="flex justify-between items-center">
+                            <label class="text-xs font-semibold text-slate-700">
+                                ถ่ายภาพ / แนบรูป <span id="photo-count-badge" class="text-blue-600">(0/3)</span>
+                            </label>
+                        </div>
+
+                        <input type="file" id="photo-input" accept="image/*" multiple class="hidden" onchange="handlePhotoSelect(this)">
+
+                        <button type="button" id="add-photo-btn" onclick="document.getElementById('photo-input').click()" class="w-full py-4 px-3 border-2 border-dashed border-slate-300 hover:border-blue-400 active:bg-blue-50/50 rounded-xl bg-white flex flex-col items-center justify-center gap-1 transition">
+                            <i data-lucide="camera" class="w-6 h-6 text-blue-600"></i>
+                            <span class="text-xs font-semibold text-slate-700">แตะเพื่อถ่ายภาพ หรือเลือกรูปจากเครื่อง</span>
+                            <span class="text-[10px] text-slate-400">เพิ่มได้สูงสุด 3 รูป (บังคับอย่างน้อย 1 รูป)</span>
+                        </button>
+
+                        <div id="photo-preview-grid" class="grid grid-cols-3 gap-2 empty:hidden"></div>
+                    </div>
+
+                    <!-- พิกัด GPS + แผนที่ลากหมุดได้ -->
+                    <div class="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                        <div class="flex justify-between items-center">
+                            <label class="text-xs font-semibold text-slate-700">พิกัดตำแหน่ง (GPS)</label>
+                            <span id="gps-accuracy" class="text-[11px] text-slate-500 font-medium">ยังไม่ได้ดึงพิกัด</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="lat" class="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-center font-mono" placeholder="ละติจูด" readonly required>
+                            <input type="text" id="lng" class="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white text-center font-mono" placeholder="ลองจิจูด" readonly required>
+                        </div>
+                        <button type="button" onclick="getLocation()" class="w-full bg-slate-800 hover:bg-slate-900 active:scale-[0.99] text-white font-medium py-2.5 px-4 rounded-xl text-xs transition flex justify-center items-center gap-2">
+                            <i data-lucide="crosshair" class="w-4 h-4"></i> ดึงพิกัดปัจจุบัน
+                        </button>
+                        <div id="form-map-wrapper" class="hidden pt-1">
+                            <div id="form-map" class="h-40 w-full rounded-xl border border-slate-300 z-0"></div>
+                            <p class="text-[10px] text-slate-500 mt-1 text-center">สามารถกดลากหมุดสีน้ำเงินเพื่อปรับตำแหน่งให้ตรงจุดจริงได้</p>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="submitBtn" class="w-full bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-semibold py-3.5 px-4 rounded-xl transition text-base shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2">
+                        <i data-lucide="send" class="w-5 h-5"></i> บันทึกและส่งข้อมูล
+                    </button>
+                </form>
+            </div>
+
+            <!-- ==================== TAB 2: แดชบอร์ดสรุปผล ==================== -->
+            <div id="dashTab" class="hidden space-y-4">
+                <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 space-y-3">
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="tag" class="w-4 h-4 text-blue-600 shrink-0"></i>
+                        <select id="dash-event-filter" onchange="changeViewEvent(this.value)" class="flex-1 border border-blue-200 rounded-lg p-1.5 text-sm font-semibold text-blue-800 bg-blue-50/70 focus:outline-none"></select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="exportExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-sm">
+                            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Excel (.xlsx) พร้อมรูป
+                        </button>
+                        <button onclick="printPDFReport()" class="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                            <i data-lucide="printer" class="w-4 h-4"></i> พิมพ์รายงาน PDF
+                        </button>
+                    </div>
+                </div>
+
+                <div id="dash-status-grid" class="grid grid-cols-3 gap-2"></div>
+                <div id="dash-summary-grid" class="grid grid-cols-2 gap-2.5"></div>
+
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <div class="p-3 bg-slate-50 border-b border-slate-200 space-y-2">
+                        <div class="flex justify-between items-center">
+                            <h3 class="font-semibold text-slate-700 text-xs flex items-center gap-1.5">
+                                <i data-lucide="map-pin" class="w-4 h-4 text-blue-600"></i> แผนที่จุดสำรวจ
+                            </h3>
+                        </div>
+                        <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+                            <button onclick="setMapStatusFilter('ALL')" id="filter-ALL" class="map-filter-btn px-3 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-white transition">ทั้งหมด</button>
+                            <button onclick="setMapStatusFilter('ปกติ')" id="filter-ปกติ" class="map-filter-btn px-3 py-1 rounded-full text-[11px] font-medium bg-white border border-slate-300 text-slate-600 transition">🟢 ปกติ</button>
+                            <button onclick="setMapStatusFilter('ชำรุด')" id="filter-ชำรุด" class="map-filter-btn px-3 py-1 rounded-full text-[11px] font-medium bg-white border border-slate-300 text-slate-600 transition">🟡 ชำรุด</button>
+                        </div>
+                    </div>
+                    <div id="map" class="h-72 w-full z-0"></div>
+                </div>
+            </div>
+
+            <!-- ==================== TAB 3: รายการประวัติ ==================== -->
+            <div id="listTab" class="hidden space-y-4">
+                <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200/80 space-y-2.5">
+                    <div class="flex justify-between items-center">
+                        <h2 class="font-semibold text-slate-700 text-sm">ประวัติการสำรวจ</h2>
+                        <button onclick="fetchDataFromServer(false)" class="text-xs bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 flex items-center gap-1.5 font-medium transition">
+                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> รีเฟรช
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <i data-lucide="tag" class="w-4 h-4 text-blue-600 shrink-0"></i>
+                        <select id="list-event-filter" onchange="changeViewEvent(this.value)" class="flex-1 border border-blue-200 rounded-lg p-1.5 text-sm font-semibold text-blue-800 bg-blue-50/70 focus:outline-none"></select>
+                    </div>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm whitespace-nowrap">
+                            <thead class="bg-slate-50 text-slate-500 text-xs border-b border-slate-200">
+                                <tr>
+                                    <th class="p-3 font-semibold w-14 text-center">รูป</th>
+                                    <th class="p-3 font-semibold">เวลา</th>
+                                    <th class="p-3 font-semibold">สถานะ</th>
+                                    <th class="p-3 font-semibold">รหัส / สถานที่</th>
+                                </tr>
+                            </thead>
+                            <tbody id="table-body" class="divide-y divide-slate-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Bottom Navigation Bar -->
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl bg-white border-t border-slate-200 flex justify-around items-center py-2 px-2 z-30 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+            <button id="btn-formTab" onclick="showTab('formTab')" class="nav-btn flex flex-col items-center gap-1 w-1/3 py-1 text-blue-600 font-semibold transition">
+                <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+                <span class="text-[11px]">บันทึก</span>
+            </button>
+            <button id="btn-dashTab" onclick="showTab('dashTab')" class="nav-btn flex flex-col items-center gap-1 w-1/3 py-1 text-slate-400 font-medium transition">
+                <i data-lucide="pie-chart" class="w-5 h-5"></i>
+                <span class="text-[11px]">สรุปผล</span>
+            </button>
+            <button id="btn-listTab" onclick="showTab('listTab')" class="nav-btn flex flex-col items-center gap-1 w-1/3 py-1 text-slate-400 font-medium transition">
+                <i data-lucide="list-checks" class="w-5 h-5"></i>
+                <span class="text-[11px]">รายการ</span>
+            </button>
+        </nav>
+    </div>
+
+    <!-- Modal ขยายดูรูปคู่มือป้ายเต็มแผ่น -->
+    <div id="sign-modal" onclick="closeSignModal()" class="hidden fixed inset-0 bg-slate-900/90 z-[110] flex items-center justify-center p-3">
+        <div class="relative max-w-2xl w-full bg-white rounded-2xl overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <div class="px-4 py-2.5 bg-slate-800 text-white flex justify-between items-center">
+                <span class="text-xs font-semibold">คู่มือป้ายเครื่องหมายความปลอดภัย</span>
+                <button type="button" onclick="closeSignModal()" class="text-white hover:text-red-300 text-lg leading-none px-1">✕</button>
+            </div>
+            <div class="p-2 bg-slate-100 max-h-[80vh] overflow-y-auto">
+                <img src="sign-guide.png" alt="คู่มือป้ายความปลอดภัย" class="w-full h-auto rounded-lg">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 🚨 นำ Web App URL ที่ได้จากขั้นตอนการ Deploy มาใส่ตรงนี้
+        const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx87NLFds5RqWEeZN1yaluFUw1z5AI3tPFrLsHkTFX2f59ZqtI7o1SuLvEvi-Bm9bc/exec";
+
+        let map = null, markersGroup = null;
+        let formMap = null, formMarker = null;
+        let appData = { records: [], events: [] };
+        let uniqueTypes = [];
+        let currentEventId = "";
+        let selectedViewEvent = "";
+        let mapStatusFilter = "ALL";
+        let selectedPhotos = [];
+        const MAX_PHOTOS = 3;
+
+        lucide.createIcons();
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const colors = { success: 'bg-emerald-600 text-white', error: 'bg-red-600 text-white', info: 'bg-slate-800 text-white' };
+            const toast = document.createElement('div');
+            toast.className = `toast-enter px-4 py-3 rounded-xl shadow-lg text-xs font-medium text-center ${colors[type] || colors.info}`;
+            toast.innerText = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        function sanitizeEventName(name) {
+            return name.trim().replace(/[:\\/?*\[\]]/g, '-');
+        }
+
+        // --- จัดการหน้าเลือกรอบ Event ---
+        function fillDatePrefix() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            const input = document.getElementById('new-event-input');
+            input.value = `${y}${m}${d}_`;
+            input.focus();
+        }
+
+        function fillRandomEvent() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let str = 'EVT-';
+            for (let i = 0; i < 6; i++) str += chars.charAt(Math.floor(Math.random() * chars.length));
+            document.getElementById('new-event-input').value = str;
+        }
+
+        function confirmNewEvent() {
+            const raw = document.getElementById('new-event-input').value;
+            const clean = sanitizeEventName(raw);
+            if (!clean) { showToast("กรุณาระบุชื่อรอบ Event", "error"); return; }
+            enterAppWithEvent(clean);
+        }
+
+        function openEventScreen() {
+            document.getElementById('main-app').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('flex');
+            document.getElementById('event-screen').classList.remove('hidden');
+            renderEventSelectionList();
+        }
+
+        function enterAppWithEvent(eventName) {
+            currentEventId = eventName;
+            selectedViewEvent = eventName;
+            localStorage.setItem('survey_event_id', eventName);
+
+            document.getElementById('header-event-badge').innerText = eventName;
+            document.getElementById('locked-event-name').innerText = eventName;
+
+            const savedSurveyor = localStorage.getItem('survey_surveyor_name');
+            if (savedSurveyor) document.getElementById('surveyor').value = savedSurveyor;
+
+            document.getElementById('event-screen').classList.add('hidden');
+            document.getElementById('main-app').classList.remove('hidden');
+            document.getElementById('main-app').classList.add('flex');
+
+            updateEventFilters();
+            renderDashboard();
+            renderTable();
+            showToast(`เข้าสู่รอบ: ${eventName}`, "info");
+        }
+
+        function renderEventSelectionList() {
+            const container = document.getElementById('event-list-container');
+            const serverEvents = appData.events || [];
+            const recordEvents = appData.records.map(r => r.sessionId).filter(Boolean);
+            const allEvents = [...new Set([...serverEvents, ...recordEvents])];
+
+            if (allEvents.length === 0) {
+                container.innerHTML = `<div class="bg-white p-6 rounded-2xl border border-slate-200 text-center text-xs text-slate-400">ยังไม่มีรอบ Event ในระบบ กรุณาสร้างรอบใหม่ด้านบน</div>`;
+                return;
+            }
+
+            container.innerHTML = allEvents.map(ev => {
+                const count = appData.records.filter(r => r.sessionId === ev).length;
+                const isLast = ev === localStorage.getItem('survey_event_id');
+                return `
+                    <button onclick="enterAppWithEvent('${ev.replace(/'/g, "\\'")}')" class="w-full bg-white hover:bg-blue-50/70 active:scale-[0.99] p-3.5 rounded-2xl border ${isLast ? 'border-blue-400 ring-1 ring-blue-200' : 'border-slate-200'} flex items-center justify-between transition text-left shadow-sm">
+                        <div class="min-w-0 pr-2">
+                            <div class="flex items-center gap-2">
+                                <span class="font-semibold text-sm text-slate-800 truncate">${ev}</span>
+                                ${isLast ? '<span class="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-medium shrink-0">ล่าสุด</span>' : ''}
+                            </div>
+                            <p class="text-[11px] text-slate-400 mt-0.5">บันทึกแล้ว ${count} รายการ</p>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    </button>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function changeViewEvent(eventId) {
+            selectedViewEvent = eventId;
+            document.getElementById('dash-event-filter').value = eventId;
+            document.getElementById('list-event-filter').value = eventId;
+            renderDashboard();
+            renderTable();
+        }
+
+        function updateEventFilters() {
+            const serverEvents = appData.events || [];
+            const recordEvents = appData.records.map(r => r.sessionId).filter(Boolean);
+            const allEvents = [...new Set([currentEventId, ...serverEvents, ...recordEvents])].filter(Boolean);
+            if (!allEvents.includes(selectedViewEvent)) selectedViewEvent = currentEventId;
+
+            const optionsHTML = allEvents.map(ev => `<option value="${ev}">${ev}${ev === currentEventId ? " (รอบปัจจุบัน)" : ""}</option>`).join('');
+            document.getElementById('dash-event-filter').innerHTML = optionsHTML;
+            document.getElementById('list-event-filter').innerHTML = optionsHTML;
+            document.getElementById('dash-event-filter').value = selectedViewEvent;
+            document.getElementById('list-event-filter').value = selectedViewEvent;
+        }
+
+        function getFilteredRecords() {
+            return appData.records.filter(r => r.sessionId === selectedViewEvent);
+        }
+
+        // --- เลือกสถานะ (ปกติ / ชำรุด) ---
+        function selectStatus(status) {
+            document.getElementById('status-value').value = status;
+            const styles = {
+                'ปกติ': 'border-2 border-emerald-500 bg-emerald-50 text-emerald-700 font-semibold',
+                'ชำรุด': 'border-2 border-amber-500 bg-amber-50 text-amber-700 font-semibold'
+            };
+            const inactive = 'border border-slate-200 bg-white text-slate-500 font-medium';
+
+            ['ปกติ', 'ชำรุด'].forEach(s => {
+                const btn = document.getElementById('btn-status-' + s);
+                btn.className = `status-btn py-2.5 px-3 rounded-xl text-xs flex items-center justify-center gap-1.5 transition ${s === status ? styles[s] : inactive}`;
+            });
+        }
+
+        // --- Login & โหลดข้อมูล ---
+        function checkLogin() {
+            if (document.getElementById('pin-code').value === "123456") {
+                document.getElementById('login-screen').classList.add('hidden');
+                fetchDataFromServer(true);
+            } else {
+                document.getElementById('login-error').classList.remove('hidden');
+            }
+        }
+
+        function fetchDataFromServer(showEventSelectAfter = false) {
+            showLoading(true, "กำลังซิงค์ข้อมูล...");
+
+            if (SCRIPT_URL === "ใส่_WEB_APP_URL_ตรงนี้") {
+                setTimeout(() => {
+                    appData = {
+                        events: ["20261222_อาคารA", "EVT-DEMO01"],
+                        records: [
+                            { sessionId: "20261222_อาคารA", timestamp: "22/12/2026 09:00", type: "เครื่องหมายห้าม (Prohibition Sign)", location: "ประตูทางเข้า 1", code: "PS-01", lat: 13.7563, lng: 100.5018, surveyor: "สมชาย", status: "ปกติ", image: "", image2: "", image3: "" },
+                            { sessionId: "EVT-DEMO01", timestamp: "20/12/2026 14:30", type: "เครื่องหมายอุปกรณ์เกี่ยวกับอัคคีภัย (Fire Equipment Sign)", location: "อาคาร B ชั้น 1", code: "FE-02", lat: 13.7555, lng: 100.5010, surveyor: "วิชัย", status: "ชำรุด", image: "", image2: "", image3: "" }
+                        ]
+                    };
+                    processData();
+                    if (showEventSelectAfter) openEventScreen();
+                    showLoading(false);
+                }, 400);
+                return;
+            }
+
+            fetch(SCRIPT_URL)
+                .then(res => res.json())
+                .then(data => {
+                    if (!data.error && data.records) {
+                        appData = data;
+                        processData();
+                        if (showEventSelectAfter) openEventScreen();
+                    } else {
+                        showToast("ดึงข้อมูลจาก Server ไม่สำเร็จ", "error");
+                        if (showEventSelectAfter) openEventScreen();
+                    }
+                })
+                .catch(() => {
+                    showToast("เชื่อมต่อ Server ไม่ได้ ตรวจสอบอินเทอร์เน็ต", "error");
+                    if (showEventSelectAfter) openEventScreen();
+                })
+                .finally(() => showLoading(false));
+        }
+
+        function processData() {
+            const defaultTypes = [
+                "เครื่องหมายห้าม (Prohibition Sign)",
+                "เครื่องหมายเตือน (Warning Sign)",
+                "เครื่องหมายบังคับ (Mandatory Sign)",
+                "เครื่องหมายเพื่อความปลอดภัย (Safe Condition Sign)",
+                "เครื่องหมายอุปกรณ์เกี่ยวกับอัคคีภัย (Fire Equipment Sign)",
+                "บ่อพักน้ำเสีย",
+                "มิเตอร์น้ำ"
+            ];
+            const rawTypes = appData.records.map(r => r.type).filter(Boolean);
+            uniqueTypes = [...new Set([...defaultTypes, ...rawTypes])];
+
+            const typeSelect = document.getElementById('survey-type');
+            const prevVal = typeSelect.value;
+            typeSelect.innerHTML = '<option value="" disabled selected>-- เลือกประเภทการสำรวจ --</option>';
+            uniqueTypes.forEach(t => typeSelect.innerHTML += `<option value="${t}">${t}</option>`);
+            typeSelect.innerHTML += `<option value="NEW" class="font-bold text-blue-600">+ เพิ่มประเภทใหม่...</option>`;
+            if (prevVal && uniqueTypes.includes(prevVal)) typeSelect.value = prevVal;
+
+            updateEventFilters();
+            renderDashboard();
+            renderTable();
+            renderDynamicFields();
+            renderSignExample();
+        }
+
+        function getIconByType(type) {
+            if (!type) return "📍";
+            if (type.includes("เครื่องหมายห้าม")) return "🚫";
+            if (type.includes("เครื่องหมายเตือน")) return "⚠️";
+            if (type.includes("เครื่องหมายบังคับ")) return "🔵";
+            if (type.includes("เครื่องหมายเพื่อความปลอดภัย")) return "🟢";
+            if (type.includes("อัคคีภัย")) return "🧯";
+            if (type === "บ่อพักน้ำเสีย") return "🟡";
+            if (type === "มิเตอร์น้ำ") return "💧";
+            return "📍";
+        }
+
+        // --- แสดงตัวอย่างป้ายจาก sign-guide.png ---
+        function renderSignExample() {
+            const select = document.getElementById('survey-type');
+            const box = document.getElementById('sign-example-box');
+            const cropEl = document.getElementById('sign-crop-preview');
+            const type = select.value || "";
+
+            let bgPosY = null;
+            if (type.includes("เครื่องหมายห้าม")) bgPosY = "0%";
+            else if (type.includes("เครื่องหมายเตือน")) bgPosY = "25%";
+            else if (type.includes("เครื่องหมายบังคับ")) bgPosY = "50%";
+            else if (type.includes("เครื่องหมายเพื่อความปลอดภัย")) bgPosY = "75%";
+            else if (type.includes("อัคคีภัย")) bgPosY = "100%";
+
+            if (bgPosY !== null) {
+                cropEl.style.backgroundPosition = `0% ${bgPosY}`;
+                box.classList.remove('hidden');
+            } else {
+                box.classList.add('hidden');
+            }
+        }
+
+        function openSignModal() {
+            document.getElementById('sign-modal').classList.remove('hidden');
+        }
+
+        function closeSignModal() {
+            document.getElementById('sign-modal').classList.add('hidden');
+        }
+
+        function handleTypeChange() {
+            const select = document.getElementById('survey-type');
+            const inputNew = document.getElementById('type-new');
+            if (select.value === 'NEW') {
+                inputNew.classList.remove('hidden');
+                inputNew.required = true;
+                inputNew.focus();
+            } else {
+                inputNew.classList.add('hidden');
+                inputNew.required = false;
+                inputNew.value = "";
+            }
+            renderDynamicFields();
+            renderSignExample();
+        }
+
+        function renderDynamicFields() {
+            const select = document.getElementById('survey-type');
+            if (!select.value) return;
+            let type = select.value === 'NEW' ? (document.getElementById('type-new').value.trim() || 'กำหนดเอง') : select.value;
+            let label = "รหัส / รายละเอียด", placeholder = "ระบุข้อมูล...";
+            if (type.includes("เครื่องหมาย")) { label = "รหัสป้าย / รายละเอียดป้าย"; placeholder = "เช่น รหัสป้าย, ชื่อป้าย, หมายเหตุ"; }
+            else if (type === "บ่อพักน้ำเสีย") { label = "รหัสบ่อพัก"; }
+            else if (type === "มิเตอร์น้ำ") { label = "รหัสมิเตอร์น้ำ"; }
+
+            document.getElementById('dynamic-fields').innerHTML = `
+                <label class="block text-xs font-semibold text-slate-700 mb-1.5">${label}</label>
+                <input type="text" id="detail-1" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" placeholder="${placeholder}" required>
+            `;
+        }
+        document.getElementById('type-new').addEventListener('input', renderDynamicFields);
+
+        function showTab(tabId) {
+            ['formTab', 'dashTab', 'listTab'].forEach(id => document.getElementById(id).classList.add('hidden'));
+            document.getElementById(tabId).classList.remove('hidden');
+
+            ['formTab', 'dashTab', 'listTab'].forEach(id => {
+                const btn = document.getElementById('btn-' + id);
+                btn.className = `nav-btn flex flex-col items-center gap-1 w-1/3 py-1 transition ${id === tabId ? 'text-blue-600 font-semibold' : 'text-slate-400 font-medium'}`;
+            });
+
+            if (tabId === 'dashTab') {
+                renderDashboard();
+                if (map) setTimeout(() => map.invalidateSize(), 250);
+            }
+            if (tabId === 'formTab' && formMap) {
+                setTimeout(() => formMap.invalidateSize(), 250);
+            }
+        }
+
+        // --- จัดการรูปภาพช่องเดียว (สูงสุด 3 รูป รองรับ iOS ทุกระบบ ไม่มีลายน้ำ) ---
+        function handlePhotoSelect(input) {
+            if (!input.files || input.files.length === 0) return;
+
+            const files = Array.from(input.files);
+            let added = 0;
+
+            for (const file of files) {
+                if (selectedPhotos.length >= MAX_PHOTOS) {
+                    showToast(`เพิ่มได้สูงสุด ${MAX_PHOTOS} รูปเท่านั้น`, "error");
+                    break;
+                }
+                if (!file.type.startsWith('image/')) continue;
+
+                const previewUrl = URL.createObjectURL(file);
+                selectedPhotos.push({ file, previewUrl });
+                added++;
+            }
+
+            input.value = "";
+            if (added > 0) renderPhotoPreviews();
+        }
+
+        function removePhotoAt(index) {
+            const removed = selectedPhotos.splice(index, 1)[0];
+            if (removed && removed.previewUrl) URL.revokeObjectURL(removed.previewUrl);
+            renderPhotoPreviews();
+        }
+
+        function clearAllPhotos() {
+            selectedPhotos.forEach(p => { if (p.previewUrl) URL.revokeObjectURL(p.previewUrl); });
+            selectedPhotos = [];
+            document.getElementById('photo-input').value = "";
+            renderPhotoPreviews();
+        }
+
+        function renderPhotoPreviews() {
+            const grid = document.getElementById('photo-preview-grid');
+            const badge = document.getElementById('photo-count-badge');
+            const addBtn = document.getElementById('add-photo-btn');
+
+            badge.innerText = `(${selectedPhotos.length}/${MAX_PHOTOS})`;
+            if (selectedPhotos.length >= MAX_PHOTOS) {
+                addBtn.classList.add('hidden');
+            } else {
+                addBtn.classList.remove('hidden');
+            }
+
+            grid.innerHTML = selectedPhotos.map((p, idx) => `
+                <div class="relative aspect-square rounded-xl overflow-hidden border border-slate-300 bg-white shadow-sm">
+                    <img src="${p.previewUrl}" class="w-full h-full object-cover" alt="รูปที่ ${idx + 1}">
+                    <span class="absolute bottom-1 left-1 bg-slate-900/70 text-white text-[10px] px-1.5 py-0.5 rounded-md font-medium">รูป ${idx + 1}</span>
+                    <button type="button" onclick="removePhotoAt(${idx})" class="absolute top-1 right-1 bg-red-500 hover:bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center text-xs shadow-md">✕</button>
+                </div>
+            `).join('');
+        }
+
+        function compressImage(file) {
+            return new Promise((resolve) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = event => {
+                    const img = new Image();
+                    img.src = event.target.result;
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        const maxWidth = 900;
+                        let scale = img.width > maxWidth ? (maxWidth / img.width) : 1;
+                        canvas.width = img.width * scale;
+                        canvas.height = img.height * scale;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', 0.75));
+                    }
+                }
+            });
+        }
+
+        // --- ดึง GPS + แผนที่ลากหมุด ---
+        function getLocation() {
+            if (!navigator.geolocation) { showToast("เบราว์เซอร์ไม่รองรับ GPS", "error"); return; }
+            document.getElementById('gps-accuracy').innerText = "กำลังค้นหาสัญญาณ...";
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude.toFixed(6);
+                    const lng = pos.coords.longitude.toFixed(6);
+                    const acc = Math.round(pos.coords.accuracy);
+                    document.getElementById('lat').value = lat;
+                    document.getElementById('lng').value = lng;
+                    document.getElementById('gps-accuracy').innerHTML = `<span class="text-emerald-600 font-semibold">แม่นยำ ±${acc} เมตร</span>`;
+                    showFormMiniMap(parseFloat(lat), parseFloat(lng));
+                    showToast("ดึงพิกัด GPS สำเร็จ", "success");
+                },
+                () => {
+                    document.getElementById('gps-accuracy').innerHTML = `<span class="text-red-500">ดึงพิกัดไม่ได้</span>`;
+                    showToast("กรุณาเปิด GPS หรืออนุญาตเข้าถึงตำแหน่ง", "error");
+                }, { enableHighAccuracy: true, timeout: 10000 }
+            );
+        }
+
+        function showFormMiniMap(lat, lng) {
+            document.getElementById('form-map-wrapper').classList.remove('hidden');
+            if (!formMap) {
+                formMap = L.map('form-map').setView([lat, lng], 18);
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(formMap);
+                formMarker = L.marker([lat, lng], { draggable: true }).addTo(formMap);
+                formMarker.on('dragend', function(e) {
+                    const pos = e.target.getLatLng();
+                    document.getElementById('lat').value = pos.lat.toFixed(6);
+                    document.getElementById('lng').value = pos.lng.toFixed(6);
+                    document.getElementById('gps-accuracy').innerHTML = `<span class="text-blue-600 font-semibold">ปรับตำแหน่งด้วยตนเอง</span>`;
+                });
+            } else {
+                formMap.setView([lat, lng], 18);
+                formMarker.setLatLng([lat, lng]);
+            }
+            setTimeout(() => formMap.invalidateSize(), 200);
+        }
+
+        // --- บันทึกข้อมูล ---
+        async function saveData() {
+            let finalType = document.getElementById('survey-type').value;
+            if (finalType === 'NEW') finalType = document.getElementById('type-new').value.trim();
+            if (!finalType) { showToast("กรุณาระบุประเภทการสำรวจ", "error"); return; }
+
+            const lat = document.getElementById('lat').value;
+            const lng = document.getElementById('lng').value;
+            if (!lat || !lng) { showToast("กรุณาดึงพิกัด GPS ก่อนบันทึก", "error"); return; }
+
+            if (selectedPhotos.length === 0) {
+                showToast("กรุณาถ่ายภาพหรือแนบรูปอย่างน้อย 1 รูป", "error");
+                return;
+            }
+
+            const surveyorName = document.getElementById('surveyor').value.trim();
+            localStorage.setItem('survey_surveyor_name', surveyorName);
+
+            const timestamp = new Date().toLocaleString('th-TH');
+            const detail1 = document.getElementById('detail-1').value.trim();
+            const status = document.getElementById('status-value').value;
+
+            showLoading(true, `กำลังอัปโหลดรูป (${selectedPhotos.length} รูป) และส่งข้อมูล...`);
+
+            try {
+                const base64_1 = selectedPhotos[0] ? await compressImage(selectedPhotos[0].file) : "";
+                const base64_2 = selectedPhotos[1] ? await compressImage(selectedPhotos[1].file) : "";
+                const base64_3 = selectedPhotos[2] ? await compressImage(selectedPhotos[2].file) : "";
+
+                const payload = {
+                    timestamp: timestamp,
+                    sessionId: currentEventId,
+                    type: finalType,
+                    surveyor: surveyorName,
+                    location: document.getElementById('location-name').value.trim(),
+                    detail1: detail1,
+                    status: status,
+                    lat: lat,
+                    lng: lng,
+                    imageBase64_1: base64_1,
+                    imageBase64_2: base64_2,
+                    imageBase64_3: base64_3
+                };
+
+                if (SCRIPT_URL === "ใส่_WEB_APP_URL_ตรงนี้") {
+                    setTimeout(() => {
+                        showToast(`บันทึกสำเร็จในรอบ ${currentEventId} (ทดสอบ)`, "success");
+                        resetFormKeepSurveyor();
+                        appData.records.unshift({ ...payload, code: detail1, image: base64_1, image2: base64_2, image3: base64_3 });
+                        processData();
+                        showLoading(false);
+                    }, 600);
+                    return;
+                }
+
+                const response = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify(payload) });
+                const data = await response.json();
+
+                if (data.status === "success") {
+                    showToast(`บันทึกข้อมูลในรอบ "${currentEventId}" สำเร็จ`, "success");
+                    resetFormKeepSurveyor();
+                    fetchDataFromServer(false);
+                } else {
+                    showToast("เกิดข้อผิดพลาด: " + data.message, "error");
+                    showLoading(false);
+                }
+            } catch (error) {
+                showToast("การเชื่อมต่อล้มเหลว กรุณาลองใหม่", "error");
+                showLoading(false);
+            }
+        }
+
+        function resetFormKeepSurveyor() {
+            const savedSurveyor = document.getElementById('surveyor').value;
+            document.getElementById('surveyForm').reset();
+            document.getElementById('surveyor').value = savedSurveyor;
+            selectStatus('ปกติ');
+            clearAllPhotos();
+            document.getElementById('sign-example-box').classList.add('hidden');
+            document.getElementById('gps-accuracy').innerText = "ยังไม่ได้ดึงพิกัด";
+            document.getElementById('form-map-wrapper').classList.add('hidden');
+        }
+
+        // --- Dashboard & Map Filter ---
+        function setMapStatusFilter(status) {
+            mapStatusFilter = status;
+            ['ALL', 'ปกติ', 'ชำรุด'].forEach(s => {
+                const btn = document.getElementById('filter-' + s);
+                btn.className = `map-filter-btn px-3 py-1 rounded-full text-[11px] transition ${s === status ? 'bg-slate-800 text-white font-semibold' : 'bg-white border border-slate-300 text-slate-600 font-medium'}`;
+            });
+            renderDashboard();
+        }
+
+        function renderDashboard() {
+            const records = getFilteredRecords();
+            let total = records.length;
+            let statusCounts = { 'ปกติ': 0, 'ชำรุด': 0 };
+            let typeCounts = {};
+            let validLocations = [];
+
+            records.forEach(r => {
+                const st = r.status === 'ชำรุด' ? 'ชำรุด' : 'ปกติ';
+                statusCounts[st]++;
+                typeCounts[r.type] = (typeCounts[r.type] || 0) + 1;
+                if (r.lat && r.lng && (mapStatusFilter === 'ALL' || st === mapStatusFilter)) {
+                    validLocations.push(r);
+                }
+            });
+
+            document.getElementById('dash-status-grid').innerHTML = `
+                <div class="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-sm">
+                    <p class="text-[10px] text-slate-500 font-medium">ทั้งหมด</p>
+                    <p class="text-xl font-bold text-slate-800">${total}</p>
+                </div>
+                <div class="bg-emerald-50 p-2.5 rounded-xl border border-emerald-200 text-center shadow-sm">
+                    <p class="text-[10px] text-emerald-700 font-medium">ปกติ</p>
+                    <p class="text-xl font-bold text-emerald-600">${statusCounts['ปกติ']}</p>
+                </div>
+                <div class="bg-amber-50 p-2.5 rounded-xl border border-amber-200 text-center shadow-sm">
+                    <p class="text-[10px] text-amber-700 font-medium">ชำรุด</p>
+                    <p class="text-xl font-bold text-amber-600">${statusCounts['ชำรุด']}</p>
+                </div>
+            `;
+
+            let dashCardsHTML = '';
+            for (const [t, count] of Object.entries(typeCounts)) {
+                dashCardsHTML += `
+                    <div class="bg-white p-3 rounded-xl border border-slate-200 flex items-center justify-between shadow-sm">
+                        <span class="text-xs text-slate-600 font-medium truncate pr-2" title="${t}">${getIconByType(t)} ${t}</span>
+                        <span class="text-base font-bold text-blue-700 shrink-0">${count}</span>
+                    </div>
+                `;
+            }
+            document.getElementById('dash-summary-grid').innerHTML = dashCardsHTML;
+
+            initMap();
+            markersGroup.clearLayers();
+            if (validLocations.length > 0) {
+                const bounds = [];
+                validLocations.forEach(loc => {
+                    const st = loc.status === 'ชำรุด' ? 'ชำรุด' : 'ปกติ';
+                    const borderColor = st === 'ชำรุด' ? '#f59e0b' : '#10b981';
+                    const customIcon = L.divIcon({
+                        className: 'custom-div-icon',
+                        html: `<div style="background:white; border: 3px solid ${borderColor}; border-radius:50%; width:32px; height:32px; display:flex; align-items:center; justify-content:center; font-size:16px; box-shadow:0 2px 6px rgba(0,0,0,0.4);">${getIconByType(loc.type)}</div>`,
+                        iconSize: [32, 32], iconAnchor: [16, 16]
+                    });
+                    L.marker([loc.lat, loc.lng], { icon: customIcon })
+                        .bindPopup(`<b>${loc.code}</b> (${st})<br>${loc.type}<br>📍 ${loc.location}`)
+                        .addTo(markersGroup);
+                    bounds.push([loc.lat, loc.lng]);
+                });
+                map.fitBounds(bounds, { padding: [30, 30] });
+            }
+        }
+
+        function initMap() {
+            if (!map) {
+                map = L.map('map').setView([13.7563, 100.5018], 10);
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }).addTo(map);
+                markersGroup = L.layerGroup().addTo(map);
+            }
+        }
+
+        // --- ตารางรายการ ---
+        function renderTable() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            const records = getFilteredRecords();
+
+            if (records.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="p-8 text-center text-slate-400 text-xs">ยังไม่มีข้อมูลในรอบ "${selectedViewEvent}"</td></tr>`;
+                return;
+            }
+
+            records.forEach(row => {
+                const st = row.status === 'ชำรุด' ? 'ชำรุด' : 'ปกติ';
+                const badgeCls = st === 'ชำรุด' ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700';
+                const imgHtml = row.image
+                    ? `<a href="${row.image}" target="_blank"><img src="${row.image}" class="w-10 h-10 object-cover rounded-lg border border-slate-200 shadow-sm" alt="รูป"></a>`
+                    : `<div class="w-10 h-10 bg-slate-100 rounded-lg flex items-center justify-center text-slate-400 text-[10px]">ไม่มี</div>`;
+
+                let dateStr = row.timestamp || "", timeStr = "";
+                if (dateStr.includes(' ')) { const p = dateStr.split(' '); dateStr = p[0]; timeStr = p[1]; }
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="p-2.5 text-center">${imgHtml}</td>
+                    <td class="p-2.5 text-xs text-slate-600">${dateStr}<br><span class="text-[10px] text-slate-400">${timeStr}</span></td>
+                    <td class="p-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${badgeCls}">${st}</span></td>
+                    <td class="p-2.5">
+                        <div class="font-semibold text-slate-800 text-xs">${getIconByType(row.type)} ${row.code}</div>
+                        <div class="text-[11px] text-slate-400 truncate max-w-[120px]" title="${row.location}">${row.location}</div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        // --- ดึงรูป Base64 เพื่อฝังลง Excel ---
+        async function fetchImageBase64(directImg, fileId) {
+            if (directImg && directImg.startsWith('data:image/')) return directImg;
+            if (fileId && SCRIPT_URL !== "ใส่_WEB_APP_URL_ตรงนี้") {
+                try {
+                    const res = await fetch(`${SCRIPT_URL}?action=getImage&fileId=${encodeURIComponent(fileId)}`);
+                    const json = await res.json();
+                    if (json.status === 'success' && json.base64) return json.base64;
+                } catch (e) {
+                    console.warn("ดึงรูปไม่สำเร็จ:", fileId);
+                }
+            }
+            return null;
+        }
+
+        // --- ส่งออกไฟล์ Excel (.xlsx) พร้อมฝังรูปทั้ง 3 รูป ---
+        async function exportExcel() {
+            const records = getFilteredRecords();
+            if (records.length === 0) { showToast("ไม่มีข้อมูลให้ส่งออก", "error"); return; }
+
+            showLoading(true, "กำลังเตรียมไฟล์ Excel (.xlsx)...");
+
+            try {
+                const workbook = new ExcelJS.Workbook();
+                const safeSheetName = selectedViewEvent.replace(/[:\\/?*\[\]]/g, '-').substring(0, 31) || "Survey";
+                const sheet = workbook.addWorksheet(safeSheetName);
+
+                sheet.columns = [
+                    { header: 'ลำดับ', key: 'no', width: 7 },
+                    { header: 'วันที่/เวลา', key: 'timestamp', width: 18 },
+                    { header: 'รอบ Event', key: 'sessionId', width: 16 },
+                    { header: 'ประเภท', key: 'type', width: 28 },
+                    { header: 'รหัส / รายละเอียด', key: 'code', width: 22 },
+                    { header: 'สถานะ', key: 'status', width: 12 },
+                    { header: 'สถานที่ / พื้นที่', key: 'location', width: 22 },
+                    { header: 'ละติจูด', key: 'lat', width: 13 },
+                    { header: 'ลองจิจูด', key: 'lng', width: 13 },
+                    { header: 'ผู้สำรวจ', key: 'surveyor', width: 16 },
+                    { header: 'รูปภาพ 1', key: 'img1', width: 22 },
+                    { header: 'รูปภาพ 2', key: 'img2', width: 22 },
+                    { header: 'รูปภาพ 3', key: 'img3', width: 22 }
+                ];
+
+                const headerRow = sheet.getRow(1);
+                headerRow.height = 28;
+                headerRow.eachCell(cell => {
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E40AF' } };
+                    cell.font = { name: 'Tahoma', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+                    cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
+                });
+
+                for (let i = 0; i < records.length; i++) {
+                    const r = records[i];
+                    showLoading(true, `กำลังดึงรูปและสร้าง Excel (${i + 1}/${records.length})...`);
+
+                    const row = sheet.addRow({
+                        no: i + 1,
+                        timestamp: r.timestamp,
+                        sessionId: r.sessionId,
+                        type: r.type,
+                        code: r.code,
+                        status: r.status || 'ปกติ',
+                        location: r.location,
+                        lat: r.lat,
+                        lng: r.lng,
+                        surveyor: r.surveyor || ''
+                    });
+
+                    row.eachCell(cell => {
+                        cell.font = { name: 'Tahoma', size: 10 };
+                        cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+                        cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+                    });
+                    row.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+                    row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+
+                    const [b64_1, b64_2, b64_3] = await Promise.all([
+                        fetchImageBase64(r.image, r.fileId1),
+                        fetchImageBase64(r.image2, r.fileId2),
+                        fetchImageBase64(r.image3, r.fileId3)
+                    ]);
+
+                    row.height = (b64_1 || b64_2 || b64_3) ? 100 : 24;
+
+                    const excelRowIndex = i + 1;
+                    const imgs = [
+                        { data: b64_1, col: 10.1 },
+                        { data: b64_2, col: 11.1 },
+                        { data: b64_3, col: 12.1 }
+                    ];
+
+                    imgs.forEach(item => {
+                        if (item.data) {
+                            const ext = item.data.includes('image/png') ? 'png' : 'jpeg';
+                            const imgId = workbook.addImage({ base64: item.data, extension: ext });
+                            sheet.addImage(imgId, {
+                                tl: { col: item.col, row: excelRowIndex + 0.08 },
+                                ext: { width: 135, height: 115 }
+                            });
+                        }
+                    });
+                }
+
+                showLoading(true, "กำลังบันทึกไฟล์ Excel...");
+                const buffer = await workbook.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `Survey_${selectedViewEvent}.xlsx`;
+                a.click();
+                URL.revokeObjectURL(url);
+
+                showToast("ดาวน์โหลดไฟล์ Excel (.xlsx) พร้อมรูปแล้ว", "success");
+            } catch (err) {
+                console.error(err);
+                showToast("สร้างไฟล์ Excel ไม่สำเร็จ", "error");
+            } finally {
+                showLoading(false);
+            }
+        }
+
+        // --- พิมพ์รายงาน PDF ---
+        function printPDFReport() {
+            const records = getFilteredRecords();
+            if (records.length === 0) { showToast("ไม่มีข้อมูลสำหรับสร้างรายงาน", "error"); return; }
+
+            const win = window.open('', '_blank');
+            const rowsHtml = records.map((r, i) => `
+                <tr>
+                    <td style="text-align:center;">${i + 1}</td>
+                    <td>${r.timestamp}</td>
+                    <td>${r.type}</td>
+                    <td><b>${r.code}</b><br><small>${r.location}</small></td>
+                    <td style="text-align:center;">${r.status || 'ปกติ'}</td>
+                    <td style="text-align:center;">${r.image ? `<img src="${r.image}" style="width:70px;height:70px;object-fit:cover;border-radius:4px;">` : '-'}</td>
+                </tr>
+            `).join('');
+
+            win.document.write(`
+                <!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>รายงานการสำรวจ - ${selectedViewEvent}</title>
+                <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600&display=swap" rel="stylesheet">
+                <style>
+                    body { font-family: 'Prompt', sans-serif; padding: 24px; color: #1e293b; }
+                    h1 { font-size: 20px; margin-bottom: 4px; }
+                    p { font-size: 13px; color: #64748b; margin-top: 0; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 12px; }
+                    th, td { border: 1px solid #cbd5e1; padding: 8px; }
+                    th { background: #f1f5f9; text-align: left; }
+                </style></head><body>
+                <h1>รายงานสรุปผลการสำรวจภาคสนาม</h1>
+                <p>รอบ Event: <b>${selectedViewEvent}</b> | จำนวนทั้งหมด: <b>${records.length}</b> รายการ | วันที่พิมพ์: ${new Date().toLocaleString('th-TH')}</p>
+                <table>
+                    <thead><tr><th>#</th><th>วันที่/เวลา</th><th>ประเภท</th><th>รหัส / สถานที่</th><th>สถานะ</th><th>รูปภาพ</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+                <script>window.onload = () => setTimeout(() => window.print(), 500);<\/script>
+                </body></html>
+            `);
+            win.document.close();
+        }
+
+        function showLoading(show, text = "กำลังโหลด...") {
+            const overlay = document.getElementById('loading-overlay');
+            if (show) { document.getElementById('loading-text').innerText = text; overlay.classList.remove('hidden'); }
+            else { overlay.classList.add('hidden'); }
+        }
+    </script>
+</body>
+</html>
