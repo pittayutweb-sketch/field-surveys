@@ -989,6 +989,7 @@
         }
 
         // --- ส่งออกไฟล์ Excel (.xlsx) พร้อมหมายเหตุและฝังรูปทั้ง 3 รูป ---
+        // --- ส่งออกไฟล์ Excel (.xlsx) พร้อมหมายเหตุและฝังรูปทั้ง 3 รูป (แก้บั๊กแถวว่างแล้ว) ---
         async function exportExcel() {
             const records = getFilteredRecords();
             if (records.length === 0) { showToast("ไม่มีข้อมูลให้ส่งออก", "error"); return; }
@@ -1000,6 +1001,7 @@
                 const safeSheetName = selectedViewEvent.replace(/[:\\/?*\[\]]/g, '-').substring(0, 31) || "Survey";
                 const sheet = workbook.addWorksheet(safeSheetName);
 
+                // 1. ตั้งค่าคอลัมน์ (ความกว้างรูป 1-3 เท่ากันที่ 22 และหมายเหตุอยู่ท้ายสุด)
                 sheet.columns = [
                     { header: 'ลำดับ', key: 'no', width: 7 },
                     { header: 'วันที่/เวลา', key: 'timestamp', width: 18 },
@@ -1026,6 +1028,9 @@
                     cell.border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } };
                 });
 
+                // 2. สร้างตัวแปรพักรูปภาพไว้ก่อน เพื่อไม่ให้แทรกแถวว่างระหว่างเพิ่มข้อมูล
+                const pendingImages = [];
+
                 for (let i = 0; i < records.length; i++) {
                     const r = records[i];
                     showLoading(true, `กำลังดึงรูปและสร้าง Excel (${i + 1}/${records.length})...`);
@@ -1047,10 +1052,18 @@
                     row.eachCell(cell => {
                         cell.font = { name: 'Tahoma', size: 10 };
                         cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
-                        cell.border = { top: { style: 'thin', color: { argb: 'FFCBD5E1' } }, left: { style: 'thin', color: { argb: 'FFCBD5E1' } }, bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } }, right: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+                        cell.border = {
+                            top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                            left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                            bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                            right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+                        };
                     });
                     row.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
                     row.getCell(6).alignment = { vertical: 'middle', horizontal: 'center' };
+
+                    // ตั้งความสูงแถวให้เท่ากันทุกแถว (ป้องกันรูปแบนตอน Sort/Filter)
+                    row.height = 100;
 
                     const [b64_1, b64_2, b64_3] = await Promise.all([
                         fetchImageBase64(r.image, r.fileId1),
@@ -1058,27 +1071,34 @@
                         fetchImageBase64(r.image3, r.fileId3)
                     ]);
 
-                    row.height = 100;
-
-                    const excelRowIndex = i + 1;
+                    const excelRowIndex = row.number - 1;
                     const imgs = [
-                        { data: b64_1, col: 10 },
-                        { data: b64_2, col: 11 },
-                        { data: b64_3, col: 12 }
+                        { data: b64_1, col: 10 }, // คอลัมน์ K
+                        { data: b64_2, col: 11 }, // คอลัมน์ L
+                        { data: b64_3, col: 12 }  // คอลัมน์ M
                     ];
 
                     imgs.forEach(item => {
                         if (item.data) {
-                            const ext = item.data.includes('image/png') ? 'png' : 'jpeg';
-                            const imgId = workbook.addImage({ base64: item.data, extension: ext });
-                            sheet.addImage(imgId, {
-                    tl: { col: item.col, row: excelRowIndex },
-                    br: { col: item.col + 1, row: excelRowIndex + 1 },
-                    editAs: 'twoCell'
+                            pendingImages.push({
+                                data: item.data,
+                                col: item.col,
+                                row: excelRowIndex
                             });
                         }
                     });
                 }
+
+                // 3. วางรูปภาพทั้งหมดลงในเซลล์ทีเดียวหลังจากเพิ่มแถวข้อมูลครบแล้ว
+                pendingImages.forEach(item => {
+                    const ext = item.data.includes('image/png') ? 'png' : 'jpeg';
+                    const imgId = workbook.addImage({ base64: item.data, extension: ext });
+                    sheet.addImage(imgId, {
+                        tl: { col: item.col, row: item.row },
+                        br: { col: item.col + 1, row: item.row + 1 },
+                        editAs: 'twoCell'
+                    });
+                });
 
                 showLoading(true, "กำลังบันทึกไฟล์ Excel...");
                 const buffer = await workbook.xlsx.writeBuffer();
