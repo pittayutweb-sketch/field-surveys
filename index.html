@@ -1011,10 +1011,10 @@
                     { header: 'ละติจูด', key: 'lat', width: 13 },
                     { header: 'ลองจิจูด', key: 'lng', width: 13 },
                     { header: 'ผู้สำรวจ', key: 'surveyor', width: 16 },
-                    { header: 'หมายเหตุ', key: 'note', width: 24 },
                     { header: 'รูปภาพ 1', key: 'img1', width: 22 },
                     { header: 'รูปภาพ 2', key: 'img2', width: 22 },
-                    { header: 'รูปภาพ 3', key: 'img3', width: 22 }
+                    { header: 'รูปภาพ 3', key: 'img3', width: 22 },
+                    { header: 'หมายเหตุ', key: 'note', width: 24 }
                 ];
 
                 const headerRow = sheet.getRow(1);
@@ -1062,9 +1062,9 @@
 
                     const excelRowIndex = i + 1;
                     const imgs = [
-                        { data: b64_1, col: 11.1 },
-                        { data: b64_2, col: 12.1 },
-                        { data: b64_3, col: 13.1 }
+                        { data: b64_1, col: 10.1 },
+                        { data: b64_2, col: 11.1 },
+                        { data: b64_3, col: 12.1 }
                     ];
 
                     imgs.forEach(item => {
