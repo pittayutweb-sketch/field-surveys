@@ -1062,9 +1062,9 @@
 
                     const excelRowIndex = i + 1;
                     const imgs = [
-                        { data: b64_1, col: 10.1 },
-                        { data: b64_2, col: 11.1 },
-                        { data: b64_3, col: 12.1 }
+                        { data: b64_1, col: 10.05 },
+                        { data: b64_2, col: 11.05 },
+                        { data: b64_3, col: 12.05 }
                     ];
 
                     imgs.forEach(item => {
@@ -1072,8 +1072,9 @@
                             const ext = item.data.includes('image/png') ? 'png' : 'jpeg';
                             const imgId = workbook.addImage({ base64: item.data, extension: ext });
                             sheet.addImage(imgId, {
-                                tl: { col: item.col, row: excelRowIndex + 0.08 },
-                                ext: { width: 135, height: 115 }
+                    tl: { col: item.col, row: excelRowIndex + 0.05 },
+                    br: { col: item.col + 0.85, row: excelRowIndex + 0.95 },
+                    editAs: 'twoCell'
                             });
                         }
                     });
